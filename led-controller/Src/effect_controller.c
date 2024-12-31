@@ -27,6 +27,7 @@ void init_effects(EffectController *controller) {
     init_off_effect(&controller->effects[OFF_EFFECT_ID]);
     init_set_color_effect(&controller->effects[SET_COLOR_EFFECT_ID]);
     init_rainbow_effect(&controller->effects[RAINBOW_EFFECT_ID]);
+    init_set_led_effect(&controller->effects[SET_LED_EFFECT_ID]);
 }
 
 /* 

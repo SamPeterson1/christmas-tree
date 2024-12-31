@@ -3,6 +3,7 @@
 
 #include "stdint.h"
 #include "color.h"
+#include "string.h"
 
 uint8_t next_u8(uint8_t *params, uint8_t *index);
 uint32_t next_u32(uint8_t *params, uint8_t *index);

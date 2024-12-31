@@ -464,6 +464,12 @@ void led_init(LEDController *controller) {
     init_pwm(controller->pwm_dma_buf, N_LEDS * 24 + N_BLANK_FRAMES * 24);
 }
 
+void led_set_all(LEDController *controller, RGBColor color) {
+    for (int i = 0; i < N_LEDS; i++) {
+        controller->colors[i] = color;
+    }
+}
+
 /* Set an led to a color */
 void led_set(LEDController *controller, int i, RGBColor color) {
     controller->colors[i] = color;

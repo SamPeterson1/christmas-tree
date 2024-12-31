@@ -20,6 +20,7 @@ typedef struct {
 
 void led_init(LEDController *controller);
 void led_set(LEDController *controller, int i, RGBColor color);
+void led_set_all(LEDController *controller, RGBColor color);
 void led_update(LEDController *controller);
 
 #endif

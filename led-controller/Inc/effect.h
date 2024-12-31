@@ -17,6 +17,9 @@
 #define RAINBOW_EFFECT_ID 0x02
 #define RAINBOW_EFFECT_VERSION 0x00
 
+#define SET_LED_EFFECT_ID 0x03
+#define SET_LED_EFFECT_VERSION 0x00
+
 typedef struct {
 	uint8_t type;
     uint8_t name_len;

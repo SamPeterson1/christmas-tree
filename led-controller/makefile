@@ -29,7 +29,8 @@ Src/uart.c \
 Src/util.c \
 Src/effects/off.c \
 Src/effects/set_color.c \
-Src/effects/rainbow.c
+Src/effects/rainbow.c \
+Src/effects/set_led.c \
 
 ASM_SOURCES =  \
 startup_stm32f429zitx.s
