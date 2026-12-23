@@ -21,7 +21,7 @@ void init_pwm(uint16_t *dma_buf, uint16_t size) {
     DMA2_Stream5->CR |= DMA_SxCR_EN; /* Enable DMA stream */
 
     TIM1->PSC = 0; /* No clock prescaler */
-    TIM1->ARR = 25; /* Set PWM period to 25 ticks */
+    TIM1->ARR = 25; /* Set PWM period to 18 ticks (LED_LONG_PULSE + LED_SHORT_PULSE) */
 
     TIM1->DCR |= 13; /* Set DMA target to TIMx_CCR1 */
     TIM1->DIER |= TIM_DIER_UDE; /* Enable DMA request on update */

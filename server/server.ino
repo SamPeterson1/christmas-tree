@@ -1,3 +1,5 @@
+#include <Wire.h>
+
 #include <WiFi.h>
 #include <Wire.h>               
 #include "HT_SSD1306Wire.h"
@@ -36,7 +38,7 @@
 
 #define WIFI_CLIENT_TIMEOUT_SECONDS 5
 #define MAX_CONTENT_LEN_DIGITS 6
-#define MAX_CONTENT_LEN 16384
+#define MAX_CONTENT_LEN 524288
 #define N_ACCEPTED_HEADERS 2
 
 struct Content {

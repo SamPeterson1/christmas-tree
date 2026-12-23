@@ -119,7 +119,7 @@ void send_response(WiFiClient client, Response *response) {
     client.write(response->body, response->body_len);
   }
 
-  client.clear();
+  //client.clear();
   client.stop();
 
   free_response(response);

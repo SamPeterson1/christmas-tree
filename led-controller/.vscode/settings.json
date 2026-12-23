@@ -1,0 +1,15 @@
+{
+    "files.associations": {
+        "glad.h": "c",
+        "random": "c",
+        "effect_controller.h": "c",
+        "effect.h": "c",
+        "optional": "c",
+        "system_error": "c",
+        "array": "c",
+        "functional": "c",
+        "tuple": "c",
+        "type_traits": "c",
+        "utility": "c"
+    }
+}

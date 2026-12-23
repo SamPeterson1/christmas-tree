@@ -6,7 +6,7 @@
 
 #define EFFECT_NAME_MAX_LEN 32
 #define PARAM_NAME_MAX_LEN 32
-#define MAX_N_PARAMS 8
+#define MAX_N_PARAMS 16
 
 #define OFF_EFFECT_ID 0x00
 #define OFF_EFFECT_VERSION 0x00
@@ -19,6 +19,15 @@
 
 #define SET_LED_EFFECT_ID 0x03
 #define SET_LED_EFFECT_VERSION 0x00
+
+#define SWEEP_EFFECT_ID 0x04
+#define SWEEP_EFFECT_VERSION 0x00
+
+#define DROPS_EFFECT_ID 0x05
+#define DROPS_EFFECT_VERSION 0x00
+
+#define SPIRAL_EFFECT_ID 0x06
+#define SPIRAL_EFFECT_VERSION 0x00
 
 typedef struct {
 	uint8_t type;
@@ -42,5 +51,9 @@ typedef struct {
 void init_off_effect(Effect *effect);
 void init_set_color_effect(Effect *effect);
 void init_rainbow_effect(Effect *effect);
+void init_set_led_effect(Effect *effect);
+void init_sweep_effect(Effect *effect);
+void init_drops_effect(Effect *effect);
+void init_spiral_effect(Effect *effect);
 
 #endif

@@ -31,6 +31,9 @@ Src/effects/off.c \
 Src/effects/set_color.c \
 Src/effects/rainbow.c \
 Src/effects/set_led.c \
+Src/effects/sweep.c \
+Src/effects/drops.c \
+Src/effects/spiral.c \
 
 ASM_SOURCES =  \
 startup_stm32f429zitx.s
@@ -57,6 +60,9 @@ C_INCLUDES =  \
 -IInc/ \
 -ICMSIS/Device/ST/STM32F4xx/Include \
 -ICMSIS/Include/
+
+C_DEFS = \
+-DEMBEDDED
 
 ASFLAGS = $(MCU) $(AS_DEFS) $(AS_INCLUDES) $(OPT) -Wall -fdata-sections -ffunction-sections
 CFLAGS += $(MCU) $(C_DEFS) $(C_INCLUDES) $(OPT) -Wall -fdata-sections -ffunction-sections

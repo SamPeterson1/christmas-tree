@@ -28,6 +28,29 @@ void init_effects(EffectController *controller) {
     init_set_color_effect(&controller->effects[SET_COLOR_EFFECT_ID]);
     init_rainbow_effect(&controller->effects[RAINBOW_EFFECT_ID]);
     init_set_led_effect(&controller->effects[SET_LED_EFFECT_ID]);
+    init_sweep_effect(&controller->effects[SWEEP_EFFECT_ID]);
+    init_drops_effect(&controller->effects[DROPS_EFFECT_ID]);
+    init_spiral_effect(&controller->effects[SPIRAL_EFFECT_ID]);
+}
+
+void get_effect_ids(EffectController *controller, uint8_t *effect_ids, uint8_t *n_effects) {
+    *n_effects = 0;
+
+    for (int i = 0; i < MAX_N_EFFECTS; i++) {
+        if (controller->effects[i].id != 0xFF) {
+            effect_ids[(*n_effects)++] = controller->effects[i].id;
+        }
+    }
+}
+
+Effect *get_effect(EffectController *controller, uint8_t effect_id) {
+    return &controller->effects[effect_id];
+}
+
+uint8_t set_effect(EffectController *controller, uint8_t *params, uint8_t effect_id) {
+    controller->current_effect_id = effect_id;
+    
+    return controller->effects[effect_id].init_params(params);
 }
 
 /* 
@@ -36,15 +59,19 @@ void init_effects(EffectController *controller) {
  * Push updates to the DMA buffer 
  */
 void update_effects(EffectController *controller, RingBuffer *uart_rx_buffer) {
+#ifdef EMBEDDED
     if (controller->expected_param_bytes == -1) {
         listen_next_effect(controller, uart_rx_buffer);
     } else {
         listen_effect_params(controller, uart_rx_buffer);
     }
+#endif
 
     controller->effects[controller->current_effect_id].update(&controller->led_controller);
 
+#ifdef EMBEDDED
     led_update(&controller->led_controller);
+#endif
 }
 
 /* Send all effects and their parameters over UART */

@@ -1,208 +1,96 @@
-use std::error::Error;
-use std::f32::consts::PI;
-use std::fs::File;
-use std::cmp::{max, min};
-use std::future::Future;
-use std::io::{BufWriter, Write};
-use std::time::Duration;
-use std::thread;
+mod led_capture;
+mod lin_alg;
 
-use image::{ImageBuffer, ImageFormat, PixelWithColorType, Rgb, Rgba};
-use nokhwa::pixel_format::{RgbAFormat, RgbFormat};
-use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution};
-use nokhwa::Camera;
-use reqwest::Response;
+use led_capture::{CaptureController, LEDCapture, ScreenCoord};
+use lin_alg::{Line3D, Matrix3, Vec3};
+
+use std::{cmp::max, f32::consts::PI, io::Write};
 
 const CAMERA_INDEX: u32 = 2;
-const CAMERA_FOV: f32 = 43.31;
+const CAMERA_FOV: f32 = 70.44;
 
-const BRIGHTNESS_THRESHOLD: u16 = 250;
-const N_LEDS: u16 = 450;
-
-struct Matrix3 {
-    m_11: f32, m_12: f32, m_13: f32,
-    m_21: f32, m_22: f32, m_23: f32,
-    m_31: f32, m_32: f32, m_33: f32,
-}
-
-impl Matrix3 {
-    fn det(&self) -> f32 {
-        self.m_11 * (self.m_22 * self.m_33 - self.m_23 * self.m_32) -
-        self.m_12 * (self.m_21 * self.m_33 - self.m_23 * self.m_31) +
-        self.m_13 * (self.m_21 * self.m_32 - self.m_22 * self.m_31)
-    }
-
-    fn inverse(&self) -> Matrix3 {
-        let det = self.det();
-
-        Matrix3 {
-            m_11: (self.m_22 * self.m_33 - self.m_23 * self.m_32) / det,
-            m_12: (self.m_13 * self.m_32 - self.m_12 * self.m_33) / det,
-            m_13: (self.m_12 * self.m_23 - self.m_13 * self.m_22) / det,
-            m_21: (self.m_23 * self.m_31 - self.m_21 * self.m_33) / det,
-            m_22: (self.m_11 * self.m_33 - self.m_13 * self.m_31) / det,
-            m_23: (self.m_13 * self.m_21 - self.m_11 * self.m_23) / det,
-            m_31: (self.m_21 * self.m_32 - self.m_22 * self.m_31) / det,
-            m_32: (self.m_12 * self.m_31 - self.m_11 * self.m_32) / det,
-            m_33: (self.m_11 * self.m_22 - self.m_12 * self.m_21) / det,
-        }
-    }
-
-    fn mult(&self, other: &Vec3) -> Vec3 {
-        Vec3 {
-            x: self.m_11 * other.x + self.m_12 * other.y + self.m_13 * other.z,
-            y: self.m_21 * other.x + self.m_22 * other.y + self.m_23 * other.z,
-            z: self.m_31 * other.x + self.m_32 * other.y + self.m_33 * other.z,
-        }
-    }
-}
-
-struct ScreenCoord {
-    x: u32,
-    y: u32,
-}
-
-struct Line3D {
-    p: Vec3,
-    v: Vec3,
-}
-
-#[derive(Debug, Clone)]
-struct Vec3 {
-    x: f32,
-    y: f32,
-    z: f32,
-}
-
-impl Vec3 {
-
-    fn dot(a: &Vec3, b: &Vec3) -> f32 {
-        a.x * b.x + a.y * b.y + a.z * b.z
-    }
-
-    fn add(&self, other: &Vec3) -> Vec3 {
-        Vec3 {
-            x: self.x + other.x,
-            y: self.y + other.y,
-            z: self.z + other.z,
-        }
-    }
-
-    fn sub(&self, other: &Vec3) -> Vec3 {
-        Vec3 {
-            x: self.x - other.x,
-            y: self.y - other.y,
-            z: self.z - other.z,
-        }
-    }
-
-    fn sqr_norm(&self) -> f32 {
-        self.x * self.x + self.y * self.y + self.z * self.z
-    }
-
-    fn norm(&self) -> f32 {
-        (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
-    }
-
-    fn normalized(&self) -> Vec3 {
-        let norm = self.norm();
-        Vec3 {
-            x: self.x / norm,
-            y: self.y / norm,
-            z: self.z / norm,
-        }
-    }
-
-    fn scale_by(&self, scalar: f32) -> Vec3 {
-        Vec3 {
-            x: self.x * scalar,
-            y: self.y * scalar,
-            z: self.z * scalar,
-        }
-    }
-
-}
-
-struct Vec2 {
-    x: f32,
-    y: f32,
-}
-
-struct LEDCapture {
-    theta: f32,
-    led_positions: Vec<Option<ScreenCoord>>,
-}
+const N_LEDS: u32 = 500;
 
 struct LocalizerResult {
     led_positions: Vec<Option<Vec3>>,
+    lines: Vec<Vec<Line3D>>,
 }
-
 
 #[tokio::main]
 async fn main() {
-    //let mut camera = init_camera();
+    println!("1. Do captures");
+    println!("2. Localize LEDs");
 
+    let mut input = String::new();
+    std::io::stdin().read_line(&mut input).unwrap();
+
+    match input.trim() {
+        "1" => do_captures().await,
+        "2" => do_localization(),
+        _ => println!("Invalid input"),
+    }
+}
+
+async fn do_captures() {
     let mut retake = true;
-    //let mut captures: Vec<LEDCapture> = Vec::new();
-    let mut dist: f32 = 0.0;
-    let mut radius: f32 = 0.0;
-    let mut height: f32 = 0.0;
     let mut is_cw = false;
+    let mut theta = 0.0;
 
     println!("Enter radius:");
     let mut input = String::new();
     std::io::stdin().read_line(&mut input).unwrap();
 
-    radius = input.trim().parse().unwrap();
+    let radius = input.trim().parse().unwrap();
 
     println!("Enter height:");
     input = String::new();
     std::io::stdin().read_line(&mut input).unwrap();
 
-    height = input.trim().parse().unwrap();
+    let height: f32 = input.trim().parse().unwrap();
 
-    /*
+    println!("Enter theta (degrees counter-clockwise):");
+    input = String::new();
+    std::io::stdin().read_line(&mut input).unwrap();
+
+    theta = input.trim().parse().unwrap();
+
+
+    let mut capture_controller = CaptureController::new(true);
+
     while retake {
-        let capture = capture_leds(&mut camera, dist, is_cw, radius).await;
+        capture_controller.capture_leds("captures.txt", theta, radius, height, is_cw).await;
 
-        let mut n_detected = 0;
-        for i in 0..N_LEDS {
-            if let Some(_) = &capture.led_positions[i as usize] {
-                n_detected += 1;
-            }
-        }
-
-        captures.push(capture);
-
-        //println!("Detected {} LEDs", n_detected);
-
-        //println!("Would you like to retake the image? (y/n):");
+        println!("Would you like to retake the image? (y/n):");
         input = String::new();
         std::io::stdin().read_line(&mut input).unwrap();
 
         retake = input.trim() == "y";
 
-        if (retake) {
-            //println!("Enter new distance:");
+        if retake {
+            println!("Enter new theta:");
             input = String::new();
             std::io::stdin().read_line(&mut input).unwrap();
 
-            dist = input.trim().parse().unwrap();
+            theta = input.trim().parse().unwrap();
 
-            //println!("Enter rotation sense (cw/ccw):");
+            println!("Enter rotation sense (cw/ccw):");
             input = String::new();
             std::io::stdin().read_line(&mut input).unwrap();
 
             is_cw = input.trim() == "cw";
         }
     }
-    */
-    let captures = read_captures();
+}
 
-    let mut localizer_result = localize_leds(captures, radius, height, Resolution::new(1080, 1920));
+fn do_localization() {
+    let capture_controller = CaptureController::new_from_file("captures.txt");
 
-    let mut prev_position = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    let localizer_result = localize_leds(capture_controller.captures);
 
+    save_lines(&localizer_result, "lines.bin");
+
+    /*
+    let prev_position = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     for i in 0..N_LEDS {
         if let Some(postition) = &localizer_result.led_positions[i as usize] {
             prev_position = postition.clone();
@@ -226,6 +114,7 @@ async fn main() {
             }
         }
     }
+    */
 
     for i in 0..N_LEDS {
         if let Some(led) = &localizer_result.led_positions[i as usize] {
@@ -236,79 +125,107 @@ async fn main() {
     }
 }
 
-fn read_captures() -> Vec<LEDCapture> {
-    let contents = std::fs::read_to_string("captures.txt").unwrap();
-    let lines: Vec<&str> = contents.lines().collect();
+fn save_lines(localizer_result: &LocalizerResult, path: &str) {
+    let mut file = std::fs::File::create(path).unwrap();
 
-    let mut captures: Vec<LEDCapture> = Vec::new();
-    let mut i = 0;
+    let mut n_lines: i32 = 0;
 
-    while i < lines.len() {
-        let theta = lines[i].parse::<f32>().unwrap().to_radians();
-        i += 1;
-
-        let mut led_positions: Vec<Option<ScreenCoord>> = Vec::new();
-
-        for i in 0..N_LEDS {
-            led_positions.push(None);
-        }
-
-        while i < lines.len() && lines[i].len() > 1 {
-            let tokens = lines[i].split(": ").collect::<Vec<&str>>();
-
-            let led_i = tokens[0].parse::<i32>().unwrap();
-
-            let coords = tokens[1].split(", ").collect::<Vec<&str>>();
-
-            let x = coords[0].parse().unwrap();
-            let y = coords[1].parse().unwrap();
-
-            i += 1;
-
-            led_positions[led_i as usize] = Some(ScreenCoord { x, y });
-        }
-
-        i += 1;
-
-        captures.push(LEDCapture { theta, led_positions });
+    for lines in &localizer_result.lines {
+        n_lines += lines.len() as i32;
     }
 
-    captures
+    file.write_all(&n_lines.to_ne_bytes()).unwrap();
+
+    for (i, lines) in localizer_result.lines.iter().enumerate() {
+        for line in lines {
+            write_line(&mut file, &line, 0.0, i as i32);
+        }
+    }
 }
 
-fn init_camera() -> Camera {
-    let index = CameraIndex::Index(CAMERA_INDEX); 
-    let requested: RequestedFormat<'_> = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(CameraFormat::new(Resolution::new(1920, 1080), FrameFormat::MJPEG, 30)));
-    let camera = Camera::new(index, requested).unwrap();
+fn get_mad(data: &Vec<f32>) -> f32 {
+    let mean = data.iter().sum::<f32>() / data.len() as f32;
 
-    camera
+    let mut mad = 0.0;
+
+    for val in data {
+        mad += (val - mean).abs();
+    }
+
+    mad / data.len() as f32
 }
 
-fn screen_coord_to_line(coord: &ScreenCoord, radius: f32, height: f32, theta: f32, resolution: Resolution) -> Line3D {
-    let half_width = resolution.width() as f32 / 2.0;
-    let half_height = resolution.height() as f32 / 2.0;
+fn get_quantile(data: &Vec<f32>, quantile: f32) -> f32 {
+    if data.len() == 0 {
+        return 0.0;
+    }
+
+    if data.len() == 1 {
+        return data[0];
+    }
+
+    let mut sorted = data.clone();
+
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+    let tgt_index = quantile * sorted.len() as f32;
+    let low_index = tgt_index.floor() as usize;
+    let high_index = tgt_index.ceil() as usize;
+
+    let low = sorted[low_index];
+    let high = sorted[high_index];
+
+    let t = tgt_index - low_index as f32;
+
+    low + t * (high - low)
+}
+
+fn write_line(file: &mut std::fs::File, line: &Line3D, err: f32, i: i32) {
+    let p = &line.p;
+    let v = &line.v;
+
+    /* write in binary */
+
+    /* origin point */
+    file.write_all(&p.x.to_ne_bytes()).unwrap();
+    file.write_all(&p.y.to_ne_bytes()).unwrap();
+    file.write_all(&p.z.to_ne_bytes()).unwrap();
+
+    /* direction vector */
+    file.write_all(&v.x.to_ne_bytes()).unwrap();
+    file.write_all(&v.y.to_ne_bytes()).unwrap();
+    file.write_all(&v.z.to_ne_bytes()).unwrap();
+
+    /* error */
+    //file.write_all(&err.to_ne_bytes()).unwrap();
+
+    /* index of led this line corresponds to */
+    file.write_all(&i.to_ne_bytes()).unwrap();
+}
+
+fn screen_coord_to_line(coord: &ScreenCoord, radius: f32, height: f32, theta: f32, resolution_x: u32, resolution_y: u32) -> Line3D {
+    let half_width = resolution_x as f32 / 2.0;
+    let half_height = resolution_y as f32 / 2.0;
     let screen_depth = half_width / (CAMERA_FOV / 2.0).to_radians().tan();
     
     let x = coord.x as f32 - half_width;
     let y = half_height - coord.y as f32;
 
-    let alpha = theta - PI / 2.0;
-
     let p = Vec3 {
-        x: alpha.cos() * radius,
-        y: alpha.sin() * radius,
+        x: theta.cos() * radius,
+        y: theta.sin() * radius,
         z: height
     };
 
     let tangent = Vec3 {
-        x: theta.cos(),
-        y: theta.sin(),
+        x: -theta.sin(),
+        y: theta.cos(),
         z: 0.0
     };
     
     let normal = Vec3 {
-        x: tangent.y,
-        y: -tangent.x,
+        x: -tangent.y,
+        y: tangent.x,
         z: 0.0
     };
 
@@ -325,8 +242,45 @@ fn screen_coord_to_line(coord: &ScreenCoord, radius: f32, height: f32, theta: f3
     Line3D { p, v }
 }
 
+fn remove_outliers(lines: &[Line3D]) -> Vec<Line3D> {
+    let mut dists = Vec::new();
+
+    let mut other_lines: Vec<Line3D> = lines.to_vec();
+
+    let mut max_dist = 0.0;
+
+    for i in 0..lines.len() {
+        other_lines.remove(i);
+
+        let intersection_without = least_squares_intersection(&other_lines);
+
+        other_lines.insert(i, lines[i].clone());
+
+        let intersection_with = least_squares_intersection(&lines);
+
+        let dist = Vec3::sub(&intersection_without, &intersection_with).norm();
+        dists.push(dist);
+
+        println!("Line dist {dist}");
+
+        if dist > max_dist {
+            max_dist = dist;
+        }
+    }
+
+    let mut new_lines = Vec::new();
+
+    for (i, line) in lines.iter().enumerate() {
+        if dists[i] < max_dist {
+            new_lines.push(line.clone());
+        }
+    }
+
+    new_lines
+}
+
 //https://stackoverflow.com/questions/48154210/3d-point-closest-to-multiple-lines-in-3d-space
-fn least_squares_intersection(lines: Vec<Line3D>) -> Vec3 {
+fn least_squares_intersection(lines: &[Line3D]) -> Vec3 {
     let mut mat = Matrix3 {
         m_11: 0.0, m_12: 0.0, m_13: 0.0,
         m_21: 0.0, m_22: 0.0, m_23: 0.0,
@@ -336,8 +290,8 @@ fn least_squares_intersection(lines: Vec<Line3D>) -> Vec3 {
     let mut b = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     
     for line in lines {
-        let p = line.p;
-        let v = line.v;
+        let p = line.p.clone();
+        let v = line.v.clone();
 
         let row_1 = v.scale_by(v.x).sub(&Vec3 {x: 1.0, y: 0.0, z: 0.0}.scale_by(v.sqr_norm()));
         let row_2 = v.scale_by(v.y).sub(&Vec3 {x: 0.0, y: 1.0, z: 0.0}.scale_by(v.sqr_norm()));
@@ -363,154 +317,36 @@ fn least_squares_intersection(lines: Vec<Line3D>) -> Vec3 {
     inv.mult(&b)
 }
 
-fn localize_leds(captures: Vec<LEDCapture>, radius: f32, height: f32, resolution: Resolution) -> LocalizerResult {
+fn localize_leds(captures: Vec<LEDCapture>) -> LocalizerResult {
     let mut led_positions = Vec::new();
+    let mut all_lines = Vec::new();
 
     for i in 0..(N_LEDS as usize) {
         let mut lines: Vec<Line3D> = Vec::new();
-
+        
         for capture in &captures {
             if let Some(led) = &capture.led_positions[i] {
-                let line = screen_coord_to_line(led, radius, height, capture.theta, resolution);
-
+                let line = screen_coord_to_line(led, capture.radius, capture.height, capture.theta, capture.resolution_x, capture.resolution_y);
+                
                 lines.push(line);
             }
         }
 
-        if lines.len() < 2 {
-            led_positions.push(None);
-            continue;
+        println!("LED {}", i);
+        
+        if lines.len() >= 3 {
+            lines = remove_outliers(&lines);     
         }
 
-        led_positions.push(Some(least_squares_intersection(lines)));
-    }
-
-    LocalizerResult { led_positions }
-}
-
-async fn write_led(led_i: u16, state: bool) {
-    let client = reqwest::Client::new();
-
-    loop {
-        let mut bytes: Vec<u8> = led_i.to_le_bytes().to_vec();
-        bytes.push(if state { 255 } else { 0 });
-        let n_bytes = bytes.len();
-
-        let res = client.post("http://10.2.6.51/uart")
-            .body(bytes)
-            .header("Content-Type", "application/octet-stream")
-            .header("Content-Length", n_bytes.to_string())
-            .send().await;
-
-        match res {
-            Ok(_) => break,
-            Err(_) => continue,
-        }
-    }
-}
-
-fn set_pixel_grayscale(pixel: &mut Rgb<u8>, a: u8) {
-    let Rgb([r, g, b]) = pixel;
-
-    *r = a;
-    *g = a;
-    *b = a;
-}
-
-fn get_brightness(pixel: Rgb<u8>) -> u16 {
-    let Rgb([r, g, b]) = pixel;
-
-    let c_max = max(r, max(g, b)) as u16;
-    let c_min = min(r, min(g, b)) as u16;
-    
-    (c_max as u16 + c_min as u16) / 2
-}
-
-fn capture_watermark(camera: &mut Camera) {
-    let frame = camera.frame().unwrap();
-    let mut decoded = frame.decode_image::<RgbFormat>().unwrap();
-
-    decoded.pixels_mut().for_each(|p| {
-        if get_brightness(*p) < 200 {
-            set_pixel_grayscale(p, 255);
+        if lines.len() >= 3 {
+            led_positions.push(Some(least_squares_intersection(&lines)));
         } else {
-            set_pixel_grayscale(p, 0);
+            led_positions.push(None);
         }
-    });
 
-    decoded.save("watermark.jpeg").unwrap();
-}
-
-async fn capture_leds(camera: &mut Camera, dist: f32, is_cw: bool, radius: f32) -> LEDCapture {
-    let mut led_positions = Vec::new();
-    
-    for i in 0..N_LEDS {
-        led_positions.push(capture_led(camera, i).await);
+        
+        all_lines.push(lines);
     }
 
-    let mut theta = (dist / (2.0 * radius)).atan() * 2.0;
-    
-    if is_cw {
-        theta *= -1.0;
-    }
-
-    LEDCapture { led_positions, theta }
-}
-
-fn get_frame(camera: &mut Camera) -> ImageBuffer<Rgb<u8>, Vec<u8>> {
-    camera.open_stream().unwrap();
-
-    let frame = camera.frame().unwrap();
-    let decoded = frame.decode_image::<RgbFormat>().unwrap();
-
-    camera.stop_stream().unwrap();
-
-    decoded
-}
-
-async fn capture_led(camera: &mut Camera, led_i: u16) -> Option<ScreenCoord> {
-    write_led(led_i, false).await;
-    thread::sleep(Duration::from_millis(100));
-    let off_frame = get_frame(camera);
-
-    write_led(led_i, true).await;
-    thread::sleep(Duration::from_millis(100));
-    let on_frame = get_frame(camera);
-
-    //off_frame.save("off_frame.jpeg").unwrap();
-    //on_frame.save("on_frame.jpeg").unwrap();
-
-    let mut avg_x = 0;
-    let mut avg_y = 0;
-    let mut n_bright = 0;
-
-    (0..off_frame.width()).for_each(|x| {
-        (0..off_frame.height()).for_each(|y| {
-            let off_pixel = off_frame.get_pixel(x, y);
-            let on_pixel = on_frame.get_pixel(x, y);
-            
-            if get_brightness(*on_pixel) as i32 - get_brightness(*off_pixel) as i32 >= BRIGHTNESS_THRESHOLD as i32 {
-                avg_x += x;
-                avg_y += y;
-                n_bright += 1;
-            }
-        });
-    });
-
-    avg_x /= max(n_bright, 1);
-    avg_y /= max(n_bright, 1);
-
-    let tmp_x = avg_x;
-    let tmp_y = avg_y;
-
-    //rotate
-    avg_x = tmp_y;
-    avg_y = off_frame.width() - tmp_x;
-
-    if n_bright <= 10 {
-        None
-    } else {
-        println!("{}: {}, {}", led_i, avg_x, avg_y);
-        Some(ScreenCoord { x: avg_x, y: avg_y })
-    }
+    LocalizerResult { led_positions, lines: all_lines }
 }

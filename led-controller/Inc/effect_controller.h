@@ -34,6 +34,11 @@ typedef struct {
 } EffectController;
 
 void init_effects(EffectController *controller);
+Effect *get_effect(EffectController *controller, uint8_t effect_id);
+uint8_t set_effect(EffectController *controller, uint8_t *params, uint8_t effect_id);
 void update_effects(EffectController *controller, RingBuffer *uart_rx_buffer);
+
+
+int32_t calculate_param_bytes(Effect *effect);
 
 #endif
