@@ -202,33 +202,55 @@ int serve_save(Request *request, Response *response) {
 }
 
 /*
+ * Send bytes to the led controller over UART and read its reply into rx_bytes
+ * rx_bytes must hold at least UART_RX_BUF_SIZE bytes
+ * The led controller replies with 2 bytes (little endian) indicating the length of data to expect
+ * and then the data itself
+ * Returns false if the led controller times out or the reply is too long
+ */
+bool uart_exchange(uint8_t *tx_bytes, uint32_t n_tx_bytes, uint8_t *rx_bytes, uint32_t *n_rx_bytes) {
+  Serial.write(tx_bytes, n_tx_bytes);
+
+  uint8_t size_bytes[2];
+
+  if (Serial.readBytes(size_bytes, 2) != 2) {
+    return false;
+  }
+
+  uint32_t n_bytes = (size_bytes[1] << 8) | size_bytes[0];
+
+  if (n_bytes > UART_RX_BUF_SIZE || Serial.readBytes(rx_bytes, n_bytes) != n_bytes) {
+    return false;
+  }
+
+  *n_rx_bytes = n_bytes;
+
+  return true;
+}
+
+/*
  * Send and recieve UART data to/from the led controller
  * Request content is simply the bytes to be sent
- * The server will first send the bytes in the request over UART
- * The led controller will then reply with 2 bytes (little endian) indicating the length of data to expect
- * and then the data itself
+ * If the request set a new effect, it is stored so it can be restored on the next power on
  */
 int serve_uart(Request *request, Response *response) {
   if (strcmp(request->content.type, "application/octet-stream") != 0) {
     return HTTP_BAD_REQUEST;
   }
 
-  uint32_t n_bytes = request->content.len;
-
-  Serial.write(request->content.bytes, n_bytes);
+  Content *content = &request->content;
 
   uint8_t bytes[UART_RX_BUF_SIZE];
+  uint32_t n_bytes = 0;
 
-  uint8_t size_bytes[2];
-
-  if (Serial.readBytes(size_bytes, 2) != 2) {
+  if (!uart_exchange(content->bytes, content->len, bytes, &n_bytes)) {
     return HTTP_INTERNAL_SERVER_ERROR;
   }
-  
-  n_bytes = (size_bytes[1] << 8) | size_bytes[0];
-  
-  if (Serial.readBytes(bytes, n_bytes) != n_bytes) {
-    return HTTP_INTERNAL_SERVER_ERROR;
+
+  bool is_effect = content->len >= 2 && content->bytes[0] != LIST_EFFECTS_BYTE;
+
+  if (is_effect && n_bytes == 1 && bytes[0] == EFFECT_OK) {
+    save_current_effect(content->bytes, content->len);
   }
 
   char *body = (char *) malloc(n_bytes);

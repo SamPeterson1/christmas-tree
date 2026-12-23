@@ -5,6 +5,9 @@ bool server_init(void) {
     return false;
   }
 
+  /* Done before connecting to WiFi so that the tree lights up even without a network */
+  restore_current_effect();
+
   if (!wifi_connect()) {
     return false;
   }

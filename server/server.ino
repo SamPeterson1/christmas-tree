@@ -41,6 +41,14 @@
 #define MAX_CONTENT_LEN 524288
 #define N_ACCEPTED_HEADERS 2
 
+#define CURRENT_EFFECT_FILE "/current.dat"
+#define RESTORE_EFFECT_ATTEMPTS 3
+
+/* First byte of a request to list effects, rather than set one */
+#define LIST_EFFECTS_BYTE 0xFF
+/* Reply from the led controller when an effect is accepted */
+#define EFFECT_OK 0x00
+
 struct Content {
   char type[STRING_LEN];
   uint32_t len;
@@ -113,8 +121,13 @@ int update_file(Request *request, char *content_type, char *file_name);
 bool find_effect(uint8_t *buf, uint8_t buf_size, uint8_t effect_id, uint8_t effect_version, uint32_t *effect_index, uint32_t *effect_size, bool version_sensitive);
 int serve_load(Request *request, Response *response);
 int serve_save(Request *request, Response *response);
+bool uart_exchange(uint8_t *tx_bytes, uint32_t n_tx_bytes, uint8_t *rx_bytes, uint32_t *n_rx_bytes);
 int serve_uart(Request *request, Response *response);
 int serve_flash(Request *request, Response *response);
+
+/* current_effect.ino */
+void save_current_effect(uint8_t *bytes, uint32_t n_bytes);
+bool restore_current_effect(void);
 
 /* string_util.ino */
 void substr(char *src, char *dst, int start, int end);
