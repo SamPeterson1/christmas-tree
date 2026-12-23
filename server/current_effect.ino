@@ -36,6 +36,13 @@ void save_current_effect(uint8_t *bytes, uint32_t n_bytes) {
  * Returns false if the led controller did not accept it
  */
 bool restore_current_effect(void) {
+  /*
+   * The ESP32 prints its boot log over the same UART, which the led controller may have
+   * interpreted as commands. Reset it so that it is ready for commands, even if there is
+   * no effect to restore
+   */
+  reset();
+
   if (!SPIFFS.exists(CURRENT_EFFECT_FILE)) {
     return true;
   }
@@ -46,23 +53,17 @@ bool restore_current_effect(void) {
   bool restored = false;
 
   for (int i = 0; i < RESTORE_EFFECT_ATTEMPTS && size >= 2 && !restored; i ++) {
-    /*
-     * The ESP32 prints its boot log over the same UART, which the led controller may have
-     * interpreted as commands. Reset it so that it is ready to receive a new effect
-     */
-    reset();
-
     uint8_t reply[UART_RX_BUF_SIZE];
     uint32_t reply_len = 0;
 
     if (uart_exchange(bytes, size, reply, &reply_len)) {
       restored = reply_len == 1 && reply[0] == EFFECT_OK;
     }
-  }
 
-  /* Don't leave the led controller waiting on the rest of an effect it did not accept */
-  if (!restored) {
-    reset();
+    /* Don't leave the led controller waiting on the rest of an effect it did not accept */
+    if (!restored) {
+      reset();
+    }
   }
 
   free(bytes);
